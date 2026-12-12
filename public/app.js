@@ -1,7 +1,32 @@
 import { LoadQueue, visibleRange } from "./queue.js";
-import { landscape } from "./landscape.js";
 
 const count = 120;
+// The simulation counts 120 independent jobs, even when the same photo is reused.
+const thumbnails = [
+  ["09", "아이슬란드의 빙하"],
+  ["02", "완도 양식장"],
+  ["04", "한강과 서울의 야경"],
+  ["06", "삿포로의 봄"],
+  ["07", "동아시아 야경 합성 영상"],
+  ["08", "동아시아 야간 불빛"],
+  ["10", "인도 남동부 침수 지역"],
+  ["11", "지구 위에 표시한 위성 관측 범위"],
+  ["12", "대륙을 가로지르는 구름"],
+  ["01", "신안 섬과 갯벌"],
+  ["05", "삿포로의 가을"],
+  ["03", "부산 야경"]
+];
+
+function thumbnail(id) {
+  const [file, location] = thumbnails[id % thumbnails.length];
+  const image = document.createElement("img");
+  image.src = `./images/${file}.png`;
+  image.alt = `${id + 1}번 지구 관측 이미지, ${location}`;
+  image.width = 320;
+  image.height = 180;
+  return image;
+}
+
 const select = id => document.getElementById(id);
 const position = select("position");
 const limit = select("limit");
@@ -21,6 +46,7 @@ function createPanel(strategy) {
     tile.className = "tile";
     const label = document.createElement("small");
     label.textContent = String(id + 1).padStart(3, "0");
+    label.setAttribute("aria-hidden", "true");
     tile.append(label);
     gallery.append(tile);
     const bar = document.createElement("i");
@@ -33,7 +59,9 @@ function createPanel(strategy) {
   gallery.addEventListener("scroll", () => {
     if (gallery.scrollTop !== scrollTop) moveTo(gallery.scrollTop);
   });
-  return { root, strategy, gallery, tiles, marker, timers: new Map(), time: root.querySelector("strong") };
+  const time = root.querySelector(".time strong");
+  const state = root.querySelector(".time span");
+  return { root, strategy, gallery, tiles, marker, timers: new Map(), time, state };
 }
 
 function sync(panel, now) {
@@ -59,11 +87,11 @@ function sync(panel, now) {
       bar.className = status;
       tile.className = "tile " + status;
     }
-    // Only the current viewport needs canvas backing stores.
+    // Local image decoding and browser caching are separate from simulated request timing.
     const draw = id >= first && id < end && status === "ready";
-    const canvas = tile.firstElementChild;
-    if (draw && canvas.tagName !== "CANVAS") tile.prepend(landscape(id));
-    if (!draw && canvas.tagName === "CANVAS") canvas.remove();
+    const image = tile.querySelector("img");
+    if (draw && !image) tile.prepend(thumbnail(id));
+    if (!draw && image) image.remove();
   });
   marker.style.left = (100 * first / count) + "%";
   marker.style.width = (100 * (end - first) / count) + "%";
@@ -73,7 +101,9 @@ function sync(panel, now) {
   updateTime(panel, now);
 }
 
-function updateTime({ queue, time }, now) {
+function updateTime({ queue, time, state }, now) {
+  const label = queue.elapsed === null ? "측정 중" : "로딩 시간";
+  if (state.textContent !== label) state.textContent = label;
   time.textContent = ((queue.elapsed ?? (now - queue.started)) / 1000).toFixed(2) + "초";
 }
 
@@ -84,8 +114,8 @@ function moveTo(top, reset = false) {
   if (next[0] === first && next[1] === end && !reset) return;
   [first, end] = next;
   position.value = first / columns;
-  select("range").textContent = (first + 1) + "–" + end + " / " + count;
-  position.setAttribute("aria-valuetext", select("range").textContent);
+  select("range").textContent = (first + 1) + "~" + end + " / " + count;
+  position.setAttribute("aria-valuetext", "전체 " + count + "장 중 " + (first + 1) + "번부터 " + end + "번까지");
   for (const button of jumps) {
     button.setAttribute("aria-pressed", position.valueAsNumber === jumpRow(button));
   }
@@ -106,7 +136,7 @@ function measure() {
   const style = getComputedStyle(gallery);
   columns = Number(style.getPropertyValue("--columns"));
   gap = parseFloat(style.rowGap);
-  const tileHeight = Math.floor(tiles[0].tile.getBoundingClientRect().width * 5 / 8);
+  const tileHeight = Math.round(tiles[0].tile.getBoundingClientRect().width * 9 / 16);
   rowStep = tileHeight + gap;
   for (const panel of panels) {
     panel.gallery.style.gridAutoRows = tileHeight + "px";
